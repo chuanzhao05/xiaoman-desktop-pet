@@ -1,0 +1,419 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title></title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    html, body {
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: transparent;
+      font-family: "Microsoft YaHei UI", "Segoe UI", system-ui, sans-serif;
+    }
+
+    #pet-anchor {
+      position: fixed;
+      width: 160px;
+      height: 208px;
+      left: 0;
+      top: 0;
+      will-change: transform;
+      cursor: grab;
+    }
+    #pet-anchor.dragging { cursor: grabbing; }
+
+    #pet-anchor.peek-mode {
+      width: 118px;
+      height: 114px;
+    }
+    #pet-anchor.peek-mode #hit-head {
+      left: 14px;
+      top: 6px;
+      width: 90px;
+      height: 54px;
+    }
+    #pet-anchor.peek-mode #hit-body {
+      left: 12px;
+      top: 58px;
+      width: 94px;
+      height: 54px;
+    }
+    #pet-anchor.peek-mode #bubble {
+      bottom: 112px;
+    }
+    #pet-anchor.peek-mode #chat-panel {
+      bottom: 118px;
+    }
+    #pet-anchor.peek-mode #sign {
+      top: 14px;
+    }
+
+    #gl-canvas, #fx-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+
+    /* Interactive hit regions (scaled for 160x208 standing mode) */
+    #hit-body {
+      position: absolute;
+      left: 26px;
+      top: 62px;
+      width: 108px;
+      height: 142px;
+    }
+    #hit-head {
+      position: absolute;
+      left: 34px;
+      top: 12px;
+      width: 92px;
+      height: 52px;
+      cursor: pointer;
+    }
+
+    /* Speech bubble */
+    #bubble {
+      position: absolute;
+      bottom: 202px;
+      left: 50%;
+      transform: translateX(-50%) translateY(6px);
+      max-width: 220px;
+      min-width: 84px;
+      padding: 6px 11px;
+      border-radius: 14px;
+      background: rgba(252, 250, 255, 0.94);
+      color: #2A2438;
+      border: 1.5px solid rgba(154, 134, 212, 0.55);
+      box-shadow: 0 6px 18px rgba(52, 38, 92, 0.16);
+      font-size: 12px;
+      line-height: 1.4;
+      text-align: center;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.22s ease, transform 0.22s ease;
+      backdrop-filter: blur(8px);
+    }
+    #bubble.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0px);
+    }
+    #bubble::after {
+      content: "";
+      position: absolute;
+      left: 50%;
+      bottom: -6px;
+      width: 10px;
+      height: 10px;
+      background: rgba(252, 250, 255, 0.95);
+      border-right: 1.5px solid rgba(154, 134, 212, 0.55);
+      border-bottom: 1.5px solid rgba(154, 134, 212, 0.55);
+      transform: translateX(-50%) rotate(45deg);
+    }
+
+    /* Wooden reminder sign */
+    #sign {
+      position: absolute;
+      left: -82px;
+      top: 66px;
+      display: none;
+      transform-origin: bottom right;
+      animation: signSwing 2.4s ease-in-out infinite;
+      pointer-events: none;
+    }
+    #sign.show { display: block; }
+    .sign-board {
+      padding: 5px 9px;
+      border-radius: 8px;
+      background: #FFF9EE;
+      border: 1.8px solid #8F6A44;
+      color: #543B22;
+      box-shadow: 0 4px 12px rgba(60, 40, 20, 0.2);
+      text-align: center;
+      white-space: nowrap;
+    }
+    .sign-title { font-size: 11px; font-weight: 700; }
+    .sign-sub { font-size: 10px; margin-top: 1px; opacity: 0.85; font-variant-numeric: tabular-nums; }
+    .sign-stick {
+      width: 3px;
+      height: 18px;
+      margin: -1px auto 0;
+      border-radius: 0 0 3px 3px;
+      background: #8F6A44;
+    }
+    @keyframes signSwing {
+      0%, 100% { transform: rotate(-3.5deg); }
+      50% { transform: rotate(3.5deg); }
+    }
+
+    /* Pomodoro pill */
+    #pomo-badge {
+      position: absolute;
+      top: -16px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: none;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(58, 45, 92, 0.9);
+      color: #FAF7FF;
+      border: 1px solid rgba(196, 178, 245, 0.65);
+      font-size: 10.5px;
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+      box-shadow: 0 4px 10px rgba(40, 28, 72, 0.25);
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    #pomo-badge.show { display: inline-flex; align-items: center; gap: 3px; }
+
+    /* Particles */
+    #particles {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      overflow: visible;
+    }
+    .particle {
+      position: absolute;
+      font-size: 12px;
+      animation: floatUp 1.2s ease-out forwards;
+    }
+    @keyframes floatUp {
+      0% { transform: translate(0, 0) scale(0.5); opacity: 0; }
+      20% { opacity: 1; }
+      100% { transform: translate(var(--dx, 8px), -36px) scale(1.05); opacity: 0; }
+    }
+
+    /* Floating Mini Chat Panel (Double-click pet) */
+    #chat-panel {
+      position: absolute;
+      bottom: 210px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 256px;
+      padding: 10px;
+      border-radius: 14px;
+      background: rgba(252, 250, 255, 0.96);
+      border: 1.5px solid rgba(154, 134, 212, 0.6);
+      box-shadow: 0 12px 32px rgba(42, 30, 78, 0.22);
+      backdrop-filter: blur(12px);
+      display: none;
+      flex-direction: column;
+      gap: 8px;
+      color: #2A2438;
+    }
+    #chat-panel.show { display: flex; }
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: 700;
+      color: #46386B;
+    }
+    .icon-btn {
+      background: transparent;
+      border: none;
+      color: #6B5E8A;
+      font-size: 15px;
+      cursor: pointer;
+      padding: 0 4px;
+      border-radius: 6px;
+    }
+    .icon-btn:hover { background: rgba(138, 114, 210, 0.14); }
+    #chat-log {
+      max-height: 115px;
+      overflow-y: auto;
+      font-size: 12px;
+      line-height: 1.45;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .msg-user {
+      align-self: flex-end;
+      background: #7A63C9;
+      color: #FFF;
+      padding: 5px 9px;
+      border-radius: 10px 10px 3px 10px;
+      max-width: 85%;
+      word-break: break-word;
+    }
+    .msg-pet {
+      align-self: flex-start;
+      background: #EFEAF9;
+      color: #2A2438;
+      padding: 5px 9px;
+      border-radius: 10px 10px 10px 3px;
+      max-width: 88%;
+      word-break: break-word;
+    }
+    .chat-row { display: flex; gap: 6px; }
+    .chat-row input {
+      flex: 1;
+      min-width: 0;
+      padding: 6px 9px;
+      border-radius: 8px;
+      border: 1px solid #CFC4E8;
+      background: #FFF;
+      font-size: 12px;
+      outline: none;
+      color: #2A2438;
+    }
+    .chat-row input:focus { border-color: #7A63C9; }
+    .btn-primary {
+      padding: 6px 11px;
+      border-radius: 8px;
+      border: none;
+      background: #7A63C9;
+      color: #FFF;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-primary:hover { background: #6851B8; }
+
+    /* Settings Modal */
+    #settings-modal {
+      position: fixed;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+      width: 340px;
+      padding: 16px;
+      border-radius: 16px;
+      background: rgba(252, 250, 255, 0.98);
+      border: 1.5px solid rgba(154, 134, 212, 0.65);
+      box-shadow: 0 18px 48px rgba(32, 22, 66, 0.28);
+      color: #2A2438;
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+      font-size: 12.5px;
+      z-index: 99;
+    }
+    #settings-modal.show { display: flex; }
+    .field { display: flex; flex-direction: column; gap: 4px; }
+    .field label { font-size: 11.5px; font-weight: 600; color: #534578; }
+    .field input, .field select {
+      padding: 6px 8px;
+      border-radius: 8px;
+      border: 1px solid #D0C5EA;
+      background: #FFF;
+      font-size: 12px;
+      color: #2A2438;
+    }
+    .field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .check-row { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+    .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+    .btn-ghost {
+      padding: 6px 11px;
+      border-radius: 8px;
+      border: 1px solid #D0C5EA;
+      background: #FFF;
+      color: #46386B;
+      font-size: 12px;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+  <div id="pet-anchor">
+    <div id="bubble"></div>
+    <div id="pomo-badge" title="点击暂停/取消番茄钟">🍅 <span id="pomo-time">25:00</span></div>
+
+    <div id="sign">
+      <div class="sign-board">
+        <div class="sign-title" id="sign-title">喝口水吧！</div>
+        <div class="sign-sub" id="sign-sub">距下班 01:30</div>
+      </div>
+      <div class="sign-stick"></div>
+    </div>
+
+    <div id="chat-panel">
+      <div class="panel-header">
+        <span id="chat-title">和「小满」聊天</span>
+        <div>
+          <button class="icon-btn" id="btn-open-settings" title="设置 AI API">⚙️</button>
+          <button class="icon-btn" id="btn-close-chat" title="收起">×</button>
+        </div>
+      </div>
+      <div id="chat-log"></div>
+      <form id="chat-form" class="chat-row">
+        <input id="chat-input" type="text" placeholder="说点什么，或输入：换睡衣 / 番茄钟…" autocomplete="off" />
+        <button type="submit" class="btn-primary">发送</button>
+      </form>
+    </div>
+
+    <div id="particles"></div>
+    <canvas id="gl-canvas" width="320" height="416"></canvas>
+    <canvas id="fx-canvas" width="320" height="416"></canvas>
+    <div id="hit-head" title="摸摸头"></div>
+    <div id="hit-body" title="按住拖动 · 双击聊天 · 右键菜单"></div>
+  </div>
+
+  <!-- Settings Modal -->
+  <div id="settings-modal">
+    <div class="panel-header">
+      <span>⚙️ 桌宠与 AI 接口设置</span>
+      <button class="icon-btn" id="btn-close-settings">×</button>
+    </div>
+    <div class="field-row">
+      <div class="field">
+        <label>桌宠名字</label>
+        <input id="cfg-name" type="text" />
+      </div>
+      <div class="field">
+        <label>下班时间 (24h)</label>
+        <input id="cfg-offwork" type="time" />
+      </div>
+    </div>
+    <div class="field-row">
+      <div class="field">
+        <label>喝水提醒间隔 (分钟)</label>
+        <input id="cfg-water" type="number" min="10" max="240" />
+      </div>
+      <div class="field">
+        <label>番茄钟时长 (分钟)</label>
+        <input id="cfg-pomo" type="number" min="5" max="90" />
+      </div>
+    </div>
+    <label class="check-row"><input id="cfg-auto-outfit" type="checkbox" /> 按电脑时间自动换装（白天JK / 傍晚星空 / 夜间睡衣）</label>
+    <label class="check-row"><input id="cfg-auto-walk" type="checkbox" /> 开启桌面自由溜达</label>
+    <hr style="border:none;border-top:1px solid #E5DEF5;margin:2px 0;" />
+    <div class="field">
+      <label>AI 聊天接口（留空使用内置萌宠语录）</label>
+      <select id="cfg-provider">
+        <option value="none">关闭外部 API（内置趣味语录）</option>
+        <option value="openai-compat">OpenAI 兼容接口（DeepSeek / OpenAI / 硅基流动等）</option>
+        <option value="gemini">Google Gemini API</option>
+      </select>
+    </div>
+    <div class="field" id="wrap-baseurl">
+      <label>API Base URL</label>
+      <input id="cfg-baseurl" type="text" placeholder="https://api.deepseek.com/v1" />
+    </div>
+    <div class="field-row">
+      <div class="field">
+        <label>模型名</label>
+        <input id="cfg-model" type="text" placeholder="deepseek-chat / gemini-2.5-flash" />
+      </div>
+      <div class="field">
+        <label>API Key</label>
+        <input id="cfg-key" type="password" placeholder="sk-... 或 AIza..." />
+      </div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn-ghost" id="btn-cancel-settings">取消</button>
+      <button class="btn-primary" id="btn-save-settings">保存生效</button>
+    </div>
+  </div>
+
+  <script src="./mesh-engine.js"></script>
+  <script src="./pet-app.js"></script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+{
+  "name": "catgirl-desktop-pet",
+  "version": "1.0.0",
+  "description": "蓝紫猫耳娘 Windows 透明桌面宠物（WebGL 柔性网格动画 + 弹簧物理 + 自动换装 + 提醒/番茄钟/AI聊天）",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "electron": "^35.0.0"
+  }
+}
